@@ -535,6 +535,10 @@ body.pdf-export #report, body.pdf-export #plan-report{ border:none !important; b
 .acct-out{flex:0 0 auto;background:#eef3f0;color:#0C3B2E;border:1px solid #d4ded8;border-radius:9px;padding:8px 14px;font:700 13px 'Inter',system-ui,sans-serif;cursor:pointer}
 .acct-out:active{background:#e2eae5}
 .acct-note.warn{color:#C0392B}
+.ia-btn{display:inline-flex;align-items:center;gap:6px;margin-top:9px;background:#0C3B2E;color:#fff;border:none;border-radius:9px;padding:8px 13px;font:700 12.5px 'Inter',system-ui,sans-serif;cursor:pointer}
+.ia-btn:disabled{opacity:.6;cursor:default}
+.ia-btn.ia-loading{opacity:.8}
+.ia-btn svg{flex:0 0 auto}
 </style>
 <script src="supabase.js"></script>
 </head>
@@ -2055,6 +2059,36 @@ function idbGet(id){ return db().then(d=>new Promise((res,rej)=>{ const t=d.tran
 function idbDel(id){ return db().then(d=>new Promise(res=>{ const t=d.transaction('att','readwrite'); t.objectStore('att').delete(id); t.oncomplete=()=>res(); t.onerror=()=>res(); })); }
 function idbClear(){ return db().then(d=>new Promise(res=>{ const t=d.transaction('att','readwrite'); t.objectStore('att').clear(); t.oncomplete=()=>res(); t.onerror=()=>res(); })).catch(()=>{}); }
 function blobToDataURL(blob){ return new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=()=>res(null); fr.readAsDataURL(blob); }); }
+/* ---- IA: análise das fotos do item (constatação + ação corretiva) ---- */
+function hasImgAttach(n){ return (attach[n]||[]).some(function(a){ return (a.type||'').indexOf('image')===0; }); }
+function iaBtn(n){ return hasImgAttach(n) ? '<button type="button" class="ia-btn" onclick="sugerirIA('+n+',this)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg> Sugerir com IA</button>' : ''; }
+async function sugerirIA(n, btn){
+  if(!window.CLOUD || !CLOUD.client){ toast('Entre na sua conta para usar a IA.'); return; }
+  var it=ITEMS.find(function(x){ return x.n===n; }); if(!it) return;
+  var list=(attach[n]||[]).filter(function(a){ return (a.type||'').indexOf('image')===0; });
+  if(!list.length){ toast('Anexe ao menos uma foto neste item.'); return; }
+  var old = btn? btn.innerHTML : '';
+  if(btn){ btn.disabled=true; btn.classList.add('ia-loading'); btn.textContent='Analisando…'; }
+  try{
+    var images=[];
+    for(var i=0;i<list.length && i<6;i++){
+      try{ var rec=await idbGet(list[i].id); if(rec&&rec.blob){ var durl=await blobToDataURL(rec.blob); if(durl){ var m=/^data:([^;]+);base64,(.*)$/.exec(durl); if(m){ images.push({media_type:m[1], data:m[2]}); } } } }catch(e){}
+    }
+    if(!images.length){ toast('Não consegui ler as fotos (precisa de internet se vieram de outro aparelho).'); return; }
+    var r=await CLOUD.client.functions.invoke('analisar-foto', { body:{ images:images, pergunta:it.req||'', risco:it.risco||'', status:(answers[n]||'') } });
+    if(r.error){ var detail=''; try{ if(r.error.context && typeof r.error.context.json==='function'){ var j=await r.error.context.json(); detail=(j&&j.error)||''; } }catch(e){} toast(detail || 'Falha ao analisar as fotos. Confira a chave da IA no servidor.'); return; }
+    var out=r.data||{};
+    if(out.error){ toast(out.error); return; }
+    var cons=(out.constatacao||'').trim(), acao=(out.acao||'').trim();
+    if(cons) obs[n]=cons;
+    if(acao){ if(typeof setPlan==='function') setPlan(n,'rec',acao); else { (plan[n]=plan[n]||{}).rec=acao; } }
+    save();
+    try{ renderAudit(); }catch(e){}
+    try{ if(typeof renderPlano==='function') renderPlano(); }catch(e){}
+    toast('Sugestão preenchida — revise antes de salvar.');
+  }catch(e){ toast('Não foi possível concluir a análise. Tente novamente.'); }
+  finally{ if(btn){ btn.disabled=false; btn.classList.remove('ia-loading'); btn.innerHTML=old; } }
+}
 function processImage(file){ return new Promise(res=>{
   const url=URL.createObjectURL(file); const img=new Image();
   img.onload=()=>{ let w=img.width,h=img.height; const max=1600;
@@ -2471,6 +2505,7 @@ function renderAudit(){ if(noAud()){ var _e=document.getElementById('audit-list'
           <summary class="obs-sum"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg> Constatação e Evidência${needObs?' <span class="req-ast">obrigatória</span>':''}${hasObs?'<span class="obs-dot" title="há observação"></span>':''}</summary>
           ${obsMissing?'<div class="obs-warn">⚠ Justifique a não conformidade para concluir a auditoria.</div>':''}
           <textarea class="obs-ta" rows="2" placeholder="${needObs?'Descreva a não conformidade observada (obrigatório)…':'Anote o que observou neste item — sai no relatório…'}" oninput="obs[${it.n}]=this.value" onchange="save();refreshObs(${it.n})">${(obs[it.n]||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>
+          ${iaBtn(it.n)}
         </details>
       </div>`;
     });
@@ -2601,6 +2636,7 @@ function renderPlano(){ if(noAud()){ var _e=document.getElementById('plan-list')
       ${isCipa(it)?cipaTableFor(state.company):''}${(isCipa(it)||isSesmt(it))?sesmtTableFor(state.company):''}
       <label class="pl-reclab">Ação Corretiva</label>
       <textarea class="pl-rec" rows="3" oninput="autoGrow(this)" onchange="setPlan(${it.n},'rec',this.value)" placeholder="Descreva a ação corretiva para o cliente…">${rec.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>
+      ${iaBtn(it.n)}
     </div>`;
   });
   el.innerHTML=h;
@@ -2852,7 +2888,7 @@ function setCompany(k,v){ state.company[k]=v; save(); renderTopIndex(); }
    NAV
    ============================================================ */
 /* Versão do app — ATUALIZE aqui a cada publicação (deve casar com o número do service worker em sw.js). */
-const APP_VERSION = 'nuvem v3 · 15/12/2026';
+const APP_VERSION = 'nuvem v4 · IA · 15/12/2026';
 const NAV=[
   ['empresa','Empresa','M3 21h18 M5 21V7l7-4 7 4v14 M9 9h.01 M15 9h.01 M9 13h.01 M15 13h.01 M9 17h.01 M15 17h.01'],
   ['auditoria','Auditoria','M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'],
