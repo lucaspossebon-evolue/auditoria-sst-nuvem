@@ -534,10 +534,6 @@ body.pdf-export #report, body.pdf-export #plan-report{ border:none !important; b
 .acct-note{font-size:11px;color:var(--muted,#7a8a82);margin-top:1px}
 .acct-out{flex:0 0 auto;background:#eef3f0;color:#0C3B2E;border:1px solid #d4ded8;border-radius:9px;padding:8px 14px;font:700 13px 'Inter',system-ui,sans-serif;cursor:pointer}
 .acct-out:active{background:#e2eae5}
-.acct-sync{flex:0 0 auto;width:34px;height:34px;background:#eef3f0;color:#0C3B2E;border:1px solid #d4ded8;border-radius:9px;font:700 16px/1 'Inter',system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.acct-sync:active{background:#e2eae5}
-.acct-sync.spin{animation:acctspin 1s linear infinite}
-@keyframes acctspin{to{transform:rotate(360deg)}}
 .acct-note.warn{color:#C0392B}
 </style>
 <script src="supabase.js"></script>
@@ -611,7 +607,6 @@ body.pdf-export #report, body.pdf-export #plan-report{ border:none !important; b
           <div class="acct-note" id="acctNote">Sessão ativa neste dispositivo</div>
         </div>
       </div>
-      <button class="acct-sync" id="acctSync" onclick="if(window.CloudSync)CloudSync.syncNow(true)" title="Sincronizar agora" aria-label="Sincronizar agora">↻</button>
       <button class="acct-out" onclick="cloudLogout()">Sair</button>
     </div>
     <p class="credit">Desenvolvido por <b>Evolue</b> — Treinamento e Desenvolvimento<span class="ver" id="app-ver"></span></p>
@@ -2857,7 +2852,7 @@ function setCompany(k,v){ state.company[k]=v; save(); renderTopIndex(); }
    NAV
    ============================================================ */
 /* Versão do app — ATUALIZE aqui a cada publicação (deve casar com o número do service worker em sw.js). */
-const APP_VERSION = 'nuvem v2 · sync · 15/12/2026';
+const APP_VERSION = 'nuvem v3 · 15/12/2026';
 const NAV=[
   ['empresa','Empresa','M3 21h18 M5 21V7l7-4 7 4v14 M9 9h.01 M15 9h.01 M9 13h.01 M15 13h.01 M9 17h.01 M15 17h.01'],
   ['auditoria','Auditoria','M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'],
