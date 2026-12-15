@@ -526,9 +526,19 @@ body.pdf-export #report, body.pdf-export #plan-report{ border:none !important; b
 .auth-msg{min-height:18px;margin-top:12px;font-size:13px;color:#C0392B}
 .auth-msg.ok{color:#1FA97F}
 .auth-foot{margin-top:18px;font-size:12px;color:#8a9a92}
-.acct-chip{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));right:calc(10px + env(safe-area-inset-right));z-index:9000;display:flex;align-items:center;gap:8px;background:rgba(12,59,46,.92);color:#fff;border-radius:20px;padding:4px 6px 4px 12px;font:600 12px 'Inter',system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.28)}
-.acct-email{max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acct-out{background:rgba(255,255,255,.22);color:#fff;border:none;border-radius:16px;padding:5px 11px;font:600 12px 'Inter',system-ui,sans-serif;cursor:pointer}
+.acct-card{display:flex;align-items:center;gap:12px;background:var(--surface,#fff);border:1px solid #e4ebe7;border-radius:12px;padding:11px 13px;margin:2px 0 12px}
+.acct-left{display:flex;align-items:center;gap:11px;min-width:0;flex:1}
+.acct-avatar{flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:#0C3B2E;color:#fff;display:flex;align-items:center;justify-content:center;font:700 14px 'Inter',system-ui,sans-serif;text-transform:uppercase}
+.acct-meta{min-width:0}
+.acct-email{font:600 13px 'Inter',system-ui,sans-serif;color:var(--text,#13231d);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-note{font-size:11px;color:var(--muted,#7a8a82);margin-top:1px}
+.acct-out{flex:0 0 auto;background:#eef3f0;color:#0C3B2E;border:1px solid #d4ded8;border-radius:9px;padding:8px 14px;font:700 13px 'Inter',system-ui,sans-serif;cursor:pointer}
+.acct-out:active{background:#e2eae5}
+.acct-sync{flex:0 0 auto;width:34px;height:34px;background:#eef3f0;color:#0C3B2E;border:1px solid #d4ded8;border-radius:9px;font:700 16px/1 'Inter',system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.acct-sync:active{background:#e2eae5}
+.acct-sync.spin{animation:acctspin 1s linear infinite}
+@keyframes acctspin{to{transform:rotate(360deg)}}
+.acct-note.warn{color:#C0392B}
 </style>
 <script src="supabase.js"></script>
 </head>
@@ -548,10 +558,6 @@ body.pdf-export #report, body.pdf-export #plan-report{ border:none !important; b
     </form>
     <div class="auth-foot">Acesso restrito à equipe Brantech / Evolue.</div>
   </div>
-</div>
-<div id="acctChip" class="acct-chip" style="display:none">
-  <span id="acctEmail" class="acct-email"></span>
-  <button class="acct-out" onclick="cloudLogout()">Sair</button>
 </div>
 <div class="app">
 
@@ -596,6 +602,17 @@ body.pdf-export #report, body.pdf-export #plan-report{ border:none !important; b
           Zerar esta auditoria
         </button>
       </div>
+    </div>
+    <div class="acct-card" id="acctCard" style="display:none">
+      <div class="acct-left">
+        <span class="acct-avatar" id="acctAvatar">—</span>
+        <div class="acct-meta">
+          <div class="acct-email" id="acctEmail">—</div>
+          <div class="acct-note" id="acctNote">Sessão ativa neste dispositivo</div>
+        </div>
+      </div>
+      <button class="acct-sync" id="acctSync" onclick="if(window.CloudSync)CloudSync.syncNow(true)" title="Sincronizar agora" aria-label="Sincronizar agora">↻</button>
+      <button class="acct-out" onclick="cloudLogout()">Sair</button>
     </div>
     <p class="credit">Desenvolvido por <b>Evolue</b> — Treinamento e Desenvolvimento<span class="ver" id="app-ver"></span></p>
   </section>
@@ -1966,7 +1983,7 @@ bindCurrent();
 Store.set('brantech_cloud_state', { currentId:state.currentId, audits:state.audits });
 let filterBlock = 'all';
 
-function save(){ var a=A(); if(a){ a.model=state.model; a.company=state.company; a.models=state.models; a.updatedAt=Date.now(); } Store.set('brantech_cloud_state', { currentId:state.currentId, audits:state.audits }); }
+function save(){ var a=A(); if(a){ a.model=state.model; a.company=state.company; a.models=state.models; a.updatedAt=Date.now(); a._dirty=true; } Store.set('brantech_cloud_state', { currentId:state.currentId, audits:state.audits }); if(window.CloudSync) CloudSync.schedule(); }
 
 /* ---------- Gerenciador de auditorias ---------- */
 function auditName(a){ if(a.name&&a.name.trim()) return a.name.trim(); if(a.company&&a.company.razao&&a.company.razao.trim()) return a.company.razao.trim(); return 'Auditoria sem nome'; }
@@ -1994,7 +2011,7 @@ function finalizeAudit(id){ var a=state.audits[id]; if(!a) return;
   a.finalized=!a.finalized; a.updatedAt=Date.now(); save(); renderAuditList(); toast(a.finalized?'Auditoria finalizada':'Auditoria reaberta'); }
 function renameAudit(id){ var a=state.audits[id]; if(!a) return; var nm=prompt('Nome da auditoria (deixe em branco para usar a razão social):', a.name||''); if(nm===null) return; a.name=(nm||'').trim(); a.updatedAt=Date.now(); save(); renderAuditList(); }
 function idbClearAudit(a){ var ids=[]; Object.keys(a.models||{}).forEach(function(mk){ var d=a.models[mk]; Object.keys(d.attach||{}).forEach(function(kk){ (d.attach[kk]||[]).forEach(function(x){ if(x&&x.id) ids.push(x.id); }); }); }); ids.forEach(function(id){ try{ idbDel(id); }catch(e){} }); }
-function deleteAudit(id){ var a=state.audits[id]; if(!a) return; if(!confirm('Excluir a auditoria "'+auditName(a)+'"? Isso apaga as respostas e fotos dela. Não dá para desfazer.')) return; idbClearAudit(a); var wasCur=(id===state.currentId); delete state.audits[id]; var ids=Object.keys(state.audits); if(ids.length===0){ state.currentId=null; wasCur=true; } else if(wasCur){ state.currentId=ids[0]; } if(wasCur){ bindAndRefresh(); } else { save(); renderAuditList(); } toast('Auditoria excluída'); }
+function deleteAudit(id){ var a=state.audits[id]; if(!a) return; if(!confirm('Excluir a auditoria "'+auditName(a)+'"? Isso apaga as respostas e fotos dela. Não dá para desfazer.')) return; idbClearAudit(a); if(window.CloudSync) CloudSync.markDeleted(id); var wasCur=(id===state.currentId); delete state.audits[id]; var ids=Object.keys(state.audits); if(ids.length===0){ state.currentId=null; wasCur=true; } else if(wasCur){ state.currentId=ids[0]; } if(wasCur){ bindAndRefresh(); } else { save(); renderAuditList(); } toast('Auditoria excluída'); }
 var identOpen=false, auditSearch='';
 function applyEmpresaView(){ var ic=document.getElementById('ident-card'); if(ic) ic.style.display=identOpen?'block':'none'; var t=document.getElementById('ident-title'); if(t){ var a=A(); t.textContent=a?('Dados da auditoria — '+auditName(a)):'Nova auditoria'; } }
 function showIdent(){ identOpen=true; applyEmpresaView(); setTimeout(function(){ var el=document.getElementById('ident-card'); if(el&&el.scrollIntoView){ try{ el.scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} } },60); }
@@ -2071,6 +2088,7 @@ async function addFiles(n,files){
 }
 async function removeAttach(n,id){
   try{ await idbDel(id); }catch(e){}
+  if(window.CloudSync) CloudSync.deletePhoto(id);
   if(thumbURL[id]){ try{URL.revokeObjectURL(thumbURL[id]);}catch(e){} delete thumbURL[id]; }
   attach[n]=(attach[n]||[]).filter(a=>a.id!==id);
   save(); renderAudit();
@@ -2839,7 +2857,7 @@ function setCompany(k,v){ state.company[k]=v; save(); renderTopIndex(); }
    NAV
    ============================================================ */
 /* Versão do app — ATUALIZE aqui a cada publicação (deve casar com o número do service worker em sw.js). */
-const APP_VERSION = 'nuvem v1 · login · 15/12/2026';
+const APP_VERSION = 'nuvem v2 · sync · 15/12/2026';
 const NAV=[
   ['empresa','Empresa','M3 21h18 M5 21V7l7-4 7 4v14 M9 9h.01 M15 9h.01 M9 13h.01 M15 13h.01 M9 17h.01 M15 17h.01'],
   ['auditoria','Auditoria','M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'],
@@ -2975,9 +2993,9 @@ if('serviceWorker' in navigator){
 
   function el(id){ return document.getElementById(id); }
   function msg(t,ok){ var m=el('authMsg'); if(m){ m.textContent=t||''; m.className='auth-msg'+(ok?' ok':''); } }
-  function showGate(){ var g=el('authGate'); if(g) g.classList.remove('hidden'); var c=el('acctChip'); if(c) c.style.display='none'; }
+  function showGate(){ var g=el('authGate'); if(g) g.classList.remove('hidden'); var c=el('acctCard'); if(c) c.style.display='none'; try{ if(window.CloudSync) CloudSync.stop(); }catch(e){} }
   function hideGate(){ var g=el('authGate'); if(g) g.classList.add('hidden'); }
-  function showChip(email){ var c=el('acctChip'); if(c){ c.style.display='flex'; var e=el('acctEmail'); if(e) e.textContent=email||''; } }
+  function showChip(email){ var c=el('acctCard'); if(c) c.style.display='flex'; var e=el('acctEmail'); if(e) e.textContent=email||''; var a=el('acctAvatar'); if(a) a.textContent=((email||'?').charAt(0)||'?'); try{ if(window.CloudSync) CloudSync.start(); }catch(e){} }
 
   async function checkMember(){
     if(!client) return null;
@@ -3021,6 +3039,107 @@ if('serviceWorker' in navigator){
       } else { showGate(); }
     }catch(e){ showGate(); }
   })();
+})();
+</script>
+<script>
+/* ============================================================
+   NUVEM — Sincronização offline-first (auditorias + fotos)
+   - Envia o que foi alterado localmente (push) e traz o que
+     outros dispositivos mudaram (pull). Última escrita vence.
+   - Fotos: enviadas ao Storage; baixadas sob demanda ao abrir.
+   ============================================================ */
+window.CloudSync = (function(){
+  var UPKEY='brantech_cloud_uploaded';
+  var uploaded = (function(){ try{ return JSON.parse(localStorage.getItem(UPKEY)||'{}')||{}; }catch(e){ return {}; } })();
+  function persistUploaded(){ try{ localStorage.setItem(UPKEY, JSON.stringify(uploaded)); }catch(e){} }
+  var busy=false, timer=null, poll=null, running=false;
+  function C(){ return window.CLOUD && window.CLOUD.client; }
+  function online(){ return navigator.onLine!==false; }
+
+  /* ---- idbGet com download sob demanda ---- */
+  var _origIdbGet = window.idbGet;
+  async function downloadPhoto(id){
+    try{ if(!C()||!online()) return null; var r=await C().storage.from('audit-photos').download(id); if(r.error||!r.data) return null; return r.data; }catch(e){ return null; }
+  }
+  window.idbGet = function(id){
+    return _origIdbGet(id).then(function(rec){
+      if(rec && rec.blob) return rec;
+      return downloadPhoto(id).then(function(blob){
+        if(blob){ var r={id:id, blob:blob}; try{ idbPut(r); }catch(e){} uploaded[id]=1; persistUploaded(); return r; }
+        return rec;
+      });
+    });
+  };
+  async function uploadPhoto(id){
+    if(uploaded[id]) return true;
+    try{
+      var rec=await _origIdbGet(id); if(!rec||!rec.blob) return false;
+      var r=await C().storage.from('audit-photos').upload(id, rec.blob, {contentType:(rec.type||rec.blob.type||'application/octet-stream'), upsert:true});
+      if(r.error) return false;
+      uploaded[id]=1; persistUploaded(); return true;
+    }catch(e){ return false; }
+  }
+  function deletePhoto(id){ delete uploaded[id]; persistUploaded(); try{ if(C()) C().storage.from('audit-photos').remove([id]); }catch(e){} }
+
+  /* ---- status na tela ---- */
+  function countPend(){ var n=0, a=(window.state&&state.audits)||{}; Object.keys(a).forEach(function(k){ if(a[k]._dirty||!a[k]._cloudAt) n++; }); return n; }
+  function setStatus(txt,warn,spin){ var n=document.getElementById('acctNote'); if(n){ n.textContent=txt; n.className='acct-note'+(warn?' warn':''); } var b=document.getElementById('acctSync'); if(b){ b.classList[spin?'add':'remove']('spin'); } }
+  function refreshStatus(){
+    if(busy){ setStatus('Sincronizando…',false,true); return; }
+    var d=countPend();
+    if(!online()){ setStatus(d? ('Offline · '+d+' a enviar') : 'Offline · salvo no aparelho', d>0, false); return; }
+    setStatus(d? (d+(d>1?' auditorias':' auditoria')+' a enviar') : 'Sincronizado', false, false);
+  }
+
+  /* ---- auditoria <-> linha ---- */
+  function collectPhotoIds(aud){ var ids=[], m=aud.models||{}; Object.keys(m).forEach(function(mk){ var at=(m[mk]||{}).attach||{}; Object.keys(at).forEach(function(kk){ (at[kk]||[]).forEach(function(x){ if(x&&x.id) ids.push(x.id); }); }); }); return ids; }
+  function toRow(a){ return { id:a.id, name:a.name||'', model:a.model||'geral_rev', company:a.company||{}, models:a.models||{}, finalized:!!a.finalized, deleted:false }; }
+  function fromRow(row){
+    var a={ id:row.id, name:row.name||'', model:row.model||'geral_rev', company:row.company||blankCompany(), models:row.models||{}, finalized:!!row.finalized, createdAt: row.created_at?Date.parse(row.created_at):Date.now(), updatedAt: row.updated_at?Date.parse(row.updated_at):Date.now(), _cloudAt:row.updated_at, _dirty:false };
+    if(!a.models) a.models={};
+    ['moveleira','geral','geral_rev','nr22','confeccao'].forEach(function(mk){ if(!a.models[mk]) a.models[mk]=modelData(mk,false); });
+    if(ACTIVE_MODELS.indexOf(a.model)<0) a.model=ACTIVE_MODELS[0];
+    return a;
+  }
+  async function pushAudit(a){
+    var r=await C().from('audits').upsert(toRow(a)).select('id,updated_at').single();
+    if(r.error) throw r.error;
+    a._cloudAt=r.data.updated_at; a._dirty=false;
+    var ids=collectPhotoIds(a); for(var i=0;i<ids.length;i++){ await uploadPhoto(ids[i]); }
+  }
+  async function markDeleted(id){ try{ if(C()) await C().from('audits').update({deleted:true}).eq('id',id); }catch(e){} }
+
+  async function doSync(){
+    if(!C()||!online()||busy){ refreshStatus(); return; }
+    busy=true; refreshStatus();
+    var changed=false;
+    try{
+      var ids=Object.keys(state.audits||{});
+      for(var i=0;i<ids.length;i++){ var a=state.audits[ids[i]]; if(a&&(a._dirty||!a._cloudAt)){ try{ await pushAudit(a); changed=true; }catch(e){} } }
+      var lst=await C().from('audits').select('id,updated_at,deleted');
+      if(!lst.error&&lst.data){
+        for(var j=0;j<lst.data.length;j++){
+          var row=lst.data[j], loc=state.audits[row.id];
+          if(row.deleted){ if(loc){ delete state.audits[row.id]; changed=true; } continue; }
+          if(loc&&loc._dirty) continue;
+          if(!loc || loc._cloudAt!==row.updated_at){ var full=await C().from('audits').select('*').eq('id',row.id).single(); if(!full.error&&full.data){ state.audits[row.id]=fromRow(full.data); changed=true; } }
+        }
+      }
+      if(changed){
+        if(!state.currentId||!state.audits[state.currentId]){ var k=Object.keys(state.audits); state.currentId=k.length?k[0]:null; }
+        Store.set('brantech_cloud_state',{currentId:state.currentId,audits:state.audits});
+        try{ bindCurrent(); refreshAll(); renderModelSelector(); renderIdent(); renderAuditList(); hydrateThumbs(); }catch(e){}
+      }
+    }catch(e){}
+    busy=false; refreshStatus();
+  }
+
+  function schedule(){ if(timer) clearTimeout(timer); timer=setTimeout(doSync,1500); refreshStatus(); }
+  function syncNow(){ doSync(); }
+  function start(){ if(running) return; running=true; doSync(); if(poll) clearInterval(poll); poll=setInterval(function(){ if(online()&&!busy) doSync(); },45000); window.addEventListener('online',doSync); window.addEventListener('focus',function(){ if(online()&&!busy) doSync(); }); refreshStatus(); }
+  function stop(){ running=false; if(poll){ clearInterval(poll); poll=null; } if(timer){ clearTimeout(timer); timer=null; } }
+
+  return { start:start, stop:stop, schedule:schedule, syncNow:syncNow, deletePhoto:deletePhoto, markDeleted:markDeleted, refreshStatus:refreshStatus };
 })();
 </script>
 </body>
